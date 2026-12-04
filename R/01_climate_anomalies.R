@@ -15,160 +15,179 @@ library(purrr)
 library(writexl)
 library(scales) # To format the dates on the x-axis
 
-############################ Load Current Data #############################
-Data_2021_2024 <- read.delim("data/Santo_Tome_climate_2021-2024.csv",
-                             header = TRUE, sep = ";", fileEncoding = "latin1")
+# ====================================================================
+# DATA
+# By default, the script reads the processed weekly dataset archived in
+# Zenodo (https://doi.org/10.5281/zenodo.21197910). Place it in data/.
+# Set USE_RAW_DATA <- TRUE to rebuild it from the raw daily climate and
+# ovitrap files (not redistributed; see README).
+# ====================================================================
+USE_RAW_DATA <- FALSE
 
-# Ensure date format and calculate epidemiological week
-Data_2021_2024 <- Data_2021_2024 %>%
-  mutate(Date = as.Date(Date, format = "%d/%m/%Y"),
-         EW = epiweek(Date),
-         Year = year(Date),
-         tmax = as.numeric(ifelse(grepl("^[0-9.]+$", tmax), tmax, NA)),
-         tmin = as.numeric(ifelse(grepl("^[0-9.]+$", tmin), tmin, NA)),
-         prcp = as.numeric(ifelse(grepl("^[0-9.]+$", prcp), prcp, NA)))
+if (USE_RAW_DATA) {
+  ############################ Load Current Data #############################
+  Data_2021_2024 <- read.delim("data/Santo_Tome_climate_2021-2024.csv",
+                               header = TRUE, sep = ";", fileEncoding = "latin1")
 
-# Create seasons (correcting labels to English)
-Data_2021_2024 <- Data_2021_2024 %>%
-  mutate(Season = case_when(
-    (Year == 2021 & EW >= 38) | (Year == 2022 & EW <= 37) ~ "2021 - 2022 (non-epidemic)",
-    (Year == 2022 & EW >= 38) | (Year == 2023 & EW <= 37) ~ "2022 - 2023 (epidemic)",
-    (Year == 2023 & EW >= 38) | (Year == 2024 & EW <= 37) ~ "2023 - 2024 (epidemic)"
-  ))
+  # Ensure date format and calculate epidemiological week
+  Data_2021_2024 <- Data_2021_2024 %>%
+    mutate(Date = as.Date(Date, format = "%d/%m/%Y"),
+           EW = epiweek(Date),
+           Year = year(Date),
+           tmax = as.numeric(ifelse(grepl("^[0-9.]+$", tmax), tmax, NA)),
+           tmin = as.numeric(ifelse(grepl("^[0-9.]+$", tmin), tmin, NA)),
+           prcp = as.numeric(ifelse(grepl("^[0-9.]+$", prcp), prcp, NA)))
 
-# Calculate current climatic means by epidemiological week and year
-climate_media <- Data_2021_2024 %>%
-  group_by(Year, EW) %>%
-  summarise(media_tmax = mean(tmax, na.rm = TRUE),
-            media_tmin = mean(tmin, na.rm = TRUE),
-            media_prcp = mean(prcp, na.rm = TRUE),
-            median_prcp = median(prcp, na.rm = TRUE),
-            media_tprom = mean((tmax + tmin) / 2, na.rm = TRUE)) %>%
-  ungroup() %>%
-  filter((Year == 2021 & EW >= 38) | (Year %in% c(2022, 2023)) | (Year == 2024 & EW <= 20))
+  # Create seasons (correcting labels to English)
+  Data_2021_2024 <- Data_2021_2024 %>%
+    mutate(Season = case_when(
+      (Year == 2021 & EW >= 38) | (Year == 2022 & EW <= 37) ~ "2021 - 2022 (inter-epidemic)",
+      (Year == 2022 & EW >= 38) | (Year == 2023 & EW <= 37) ~ "2022 - 2023 (epidemic)",
+      (Year == 2023 & EW >= 38) | (Year == 2024 & EW <= 37) ~ "2023 - 2024 (epidemic)"
+    ))
 
-############################ Load OVI Data #############################
-Data <- read.delim("data/Santo_Tome_OVI_weekly.csv",
-                   header = TRUE, sep = ";", fileEncoding = "latin1") %>%
-  filter(!is.na(Year))
+  # Calculate current climatic means by epidemiological week and year
+  climate_media <- Data_2021_2024 %>%
+    group_by(Year, EW) %>%
+    summarise(media_tmax = mean(tmax, na.rm = TRUE),
+              media_tmin = mean(tmin, na.rm = TRUE),
+              media_prcp = mean(prcp, na.rm = TRUE),
+              median_prcp = median(prcp, na.rm = TRUE),
+              media_tprom = mean((tmax + tmin) / 2, na.rm = TRUE)) %>%
+    ungroup() %>%
+    filter((Year == 2021 & EW >= 38) | (Year %in% c(2022, 2023)) | (Year == 2024 & EW <= 20))
 
-# Create seasons
-Data <- Data %>%
-  mutate(Season = case_when(
-    (Year == 2021 & EW >= 38) | (Year == 2022 & EW <= 37) ~ "2021 - 2022 (non-epidemic)",
-    (Year == 2022 & EW >= 38) | (Year == 2023 & EW <= 37) ~ "2022 - 2023 (epidemic)",
-    (Year == 2023 & EW >= 38) | (Year == 2024 & EW <= 37) ~ "2023 - 2024 (epidemic)"
-  ))
+  ############################ Load OVI Data #############################
+  Data <- read.delim("data/Santo_Tome_OVI_weekly.csv",
+                     header = TRUE, sep = ";", fileEncoding = "latin1") %>%
+    filter(!is.na(Year))
 
-# Filter Data to include only data from EW 38 of 2021 up to EW 20 of 2024
-Data <- Data %>%
-  filter((Year == 2021 & EW >= 38) | (Year %in% c(2022, 2023)) | (Year == 2024 & EW <= 22))
+  # Create seasons
+  Data <- Data %>%
+    mutate(Season = case_when(
+      (Year == 2021 & EW >= 38) | (Year == 2022 & EW <= 37) ~ "2021 - 2022 (inter-epidemic)",
+      (Year == 2022 & EW >= 38) | (Year == 2023 & EW <= 37) ~ "2022 - 2023 (epidemic)",
+      (Year == 2023 & EW >= 38) | (Year == 2024 & EW <= 37) ~ "2023 - 2024 (epidemic)"
+    ))
 
-# Convert Year of Data to numeric
-Data$Year <- as.numeric(as.character(Data$Year))
+  # Filter Data to include only data from EW 38 of 2021 up to EW 20 of 2024
+  Data <- Data %>%
+    filter((Year == 2021 & EW >= 38) | (Year %in% c(2022, 2023)) | (Year == 2024 & EW <= 22))
 
-# Join with current climatic means
-Data <- left_join(Data, climate_media, by = c("Year", "EW"))
+  # Convert Year of Data to numeric
+  Data$Year <- as.numeric(as.character(Data$Year))
 
-# Calculate the average between Tmin and Tmax in the current records
-medias_temp <- Data %>%
-  group_by(Year, EW) %>%
-  summarise(media_tprom = mean((media_tmax + media_tmin) / 2, na.rm = TRUE)) %>%
-  ungroup()
+  # Join with current climatic means
+  Data <- left_join(Data, climate_media, by = c("Year", "EW"))
 
-# Join with medias_temp
-Data <- left_join(Data, medias_temp, by = c("Year", "EW"))
+  # Calculate the average between Tmin and Tmax in the current records
+  medias_temp <- Data %>%
+    group_by(Year, EW) %>%
+    summarise(media_tprom = mean((media_tmax + media_tmin) / 2, na.rm = TRUE)) %>%
+    ungroup()
 
-############################ Load Historical Data #############################
-Data_1990_2020 <- read.delim("data/Santo_Tome_climate_1991-2020.csv",
-                             header = TRUE, sep = ";", fileEncoding = "latin1")
+  # Join with medias_temp
+  Data <- left_join(Data, medias_temp, by = c("Year", "EW"))
 
-# Process historical data
-climate_media_1990_2020 <- Data_1990_2020 %>%
-  mutate(Date = as.Date(Date, format = "%d/%m/%Y"),
-         EW = epiweek(Date),
-         Year = year(Date),
-         tmax = as.numeric(ifelse(grepl("^[0-9.]+$", tmax), tmax, NA)),
-         tmin = as.numeric(ifelse(grepl("^[0-9.]+$", tmin), tmin, NA)),
-         prcp = as.numeric(ifelse(grepl("^[0-9.]+$", prcp), prcp, NA))) %>%
-  group_by(EW) %>%
-  summarise(media_tmax_hist = mean(tmax, na.rm = TRUE),
-            media_tmin_hist = mean(tmin, na.rm = TRUE),
-            media_prcp_hist = mean(prcp, na.rm = TRUE),
-            median_prcp_hist = median(prcp, na.rm = TRUE),
-            media_tprom_hist = mean((tmax + tmin) / 2, na.rm = TRUE)) %>%
-  ungroup()
+  ############################ Load Historical Data #############################
+  Data_1990_2020 <- read.delim("data/Santo_Tome_climate_1991-2020.csv",
+                               header = TRUE, sep = ";", fileEncoding = "latin1")
 
-# Join with Data
-Data <- left_join(Data, climate_media_1990_2020, by = "EW")
-names(Data)
+  # Process historical data
+  climate_media_1990_2020 <- Data_1990_2020 %>%
+    mutate(Date = as.Date(Date, format = "%d/%m/%Y"),
+           EW = epiweek(Date),
+           Year = year(Date),
+           tmax = as.numeric(ifelse(grepl("^[0-9.]+$", tmax), tmax, NA)),
+           tmin = as.numeric(ifelse(grepl("^[0-9.]+$", tmin), tmin, NA)),
+           prcp = as.numeric(ifelse(grepl("^[0-9.]+$", prcp), prcp, NA))) %>%
+    group_by(EW) %>%
+    summarise(media_tmax_hist = mean(tmax, na.rm = TRUE),
+              media_tmin_hist = mean(tmin, na.rm = TRUE),
+              media_prcp_hist = mean(prcp, na.rm = TRUE),
+              median_prcp_hist = median(prcp, na.rm = TRUE),
+              media_tprom_hist = mean((tmax + tmin) / 2, na.rm = TRUE)) %>%
+    ungroup()
 
-# Choose which to keep and rename
-Data <- Data %>%
-  mutate(media_tprom = coalesce(media_tprom.x, media_tprom.y)) %>%
-  dplyr::select(-any_of(c("media_tprom.x", "media_tprom.y")))
+  # Join with Data
+  Data <- left_join(Data, climate_media_1990_2020, by = "EW")
+  names(Data)
 
-# Calculate climatic anomalies
-Data <- Data %>%
-  mutate(anomalies_tmax = media_tmax - media_tmax_hist,
-         anomalies_tmin = media_tmin - media_tmin_hist,
-         anomalies_prcp = media_prcp - media_prcp_hist,
-         anomalies_prcp_median = median_prcp - median_prcp_hist,
-         anomalies_tprom = media_tprom - media_tprom_hist)
+  # Choose which to keep and rename
+  Data <- Data %>%
+    mutate(media_tprom = coalesce(media_tprom.x, media_tprom.y)) %>%
+    dplyr::select(-any_of(c("media_tprom.x", "media_tprom.y")))
 
-library(ggplot2)
-library(scales)
+  # Calculate climatic anomalies
+  Data <- Data %>%
+    mutate(anomalies_tmax = media_tmax - media_tmax_hist,
+           anomalies_tmin = media_tmin - media_tmin_hist,
+           anomalies_prcp = media_prcp - media_prcp_hist,
+           anomalies_prcp_median = median_prcp - median_prcp_hist,
+           anomalies_tprom = media_tprom - media_tprom_hist)
 
-#anomalies tmax
-Sys.setlocale("LC_TIME", "en_US.UTF-8")  
+  library(ggplot2)
+  library(scales)
 
-Data$Season <- dplyr::recode(Data$Season,
-                             "2021 - 2022 (no epidémica)" = "2021 - 2022 (non-epidemic)",
-                             "2022 - 2023 (epidémica)" = "2022 - 2023 (epidemic)",
-                             "2023 - 2024 (epidémica)" = "2023 - 2024 (epidemic)")
+  #anomalies tmax
+  Sys.setlocale("LC_TIME", "en_US.UTF-8")  
 
-# Filter to include up to May (month 5) and up to EW 22
-Filtered_data <- Data %>%
-  filter(lubridate::month(as.Date(Date, format = "%d/%m/%Y")) %in% c(10,11,12,1,2,3,4,5)) %>%
-  filter((Year == 2021 & EW >= 38) | (Year %in% c(2022, 2023)) | (Year == 2024 & EW <= 22))
+  Data$Season <- dplyr::recode(Data$Season,
+                               "2021 - 2022 (no epidémica)" = "2021 - 2022 (inter-epidemic)",
+                               "2022 - 2023 (epidémica)" = "2022 - 2023 (epidemic)",
+                               "2023 - 2024 (epidémica)" = "2023 - 2024 (epidemic)")
 
-# Create the EW_Season variable
-Filtered_data <- Filtered_data %>%
-  mutate(
-    EW_Season = case_when(
-      EW >= 38 ~ EW - 37,
-      EW < 38  ~ EW + 15
-    )
-  ) %>%
-  group_by(Season) %>%
-  mutate(EW_Season = EW_Season - min(EW_Season) + 1) %>%
-  ungroup()
+  # Filter to include up to May (month 5) and up to EW 22
+  Filtered_data <- Data %>%
+    filter(lubridate::month(as.Date(Date, format = "%d/%m/%Y")) %in% c(10,11,12,1,2,3,4,5)) %>%
+    filter((Year == 2021 & EW >= 38) | (Year %in% c(2022, 2023)) | (Year == 2024 & EW <= 22))
 
-Filtered_data$Season <- as.factor(Filtered_data$Season)
+  # Create the EW_Season variable
+  Filtered_data <- Filtered_data %>%
+    mutate(
+      EW_Season = case_when(
+        EW >= 38 ~ EW - 37,
+        EW < 38  ~ EW + 15
+      )
+    ) %>%
+    group_by(Season) %>%
+    mutate(EW_Season = EW_Season - min(EW_Season) + 1) %>%
+    ungroup()
 
-# Check range
-table(Filtered_data$EW_Season)
+  Filtered_data$Season <- as.factor(Filtered_data$Season)
 
-# Check anomalies
-Filtered_data_weekly <- Filtered_data %>%
-  group_by(Season, Year, EW, EW_Season) %>%
-  summarise(
-    anomalies_tmax = first(anomalies_tmax),
-    anomalies_tmin = first(anomalies_tmin),
-    anomalies_prcp = first(anomalies_prcp),
-    anomalies_prcp_median = first(anomalies_prcp_median),
-    anomalies_tprom = first(anomalies_tprom),
+  # Check range
+  table(Filtered_data$EW_Season)
+
+  # Check anomalies
+  Filtered_data_weekly <- Filtered_data %>%
+    group_by(Season, Year, EW, EW_Season) %>%
+    summarise(
+      anomalies_tmax = first(anomalies_tmax),
+      anomalies_tmin = first(anomalies_tmin),
+      anomalies_prcp = first(anomalies_prcp),
+      anomalies_prcp_median = first(anomalies_prcp_median),
+      anomalies_tprom = first(anomalies_tprom),
     
-    .groups = "drop"
-  )
+      .groups = "drop"
+    )
 
-#################################GAM ANOMALIES#################################
-# season as factor
+  #################################GAM ANOMALIES#################################
+  # season as factor
+  Filtered_data_weekly$Season <- as.factor(Filtered_data_weekly$Season)
+
+  #Download table
+  dir.create("output", showWarnings = FALSE)
+  write_xlsx(Filtered_data_weekly, path = "output/Data_anomalies.xlsx")
+} else {
+  Filtered_data_weekly <- as.data.frame(readxl::read_excel("data/Data_anomalies.xlsx"))
+}
+
+# The Zenodo files label the first season as "non-epidemic"; the article uses "inter-epidemic"
+Filtered_data_weekly$Season <- sub("(non-epidemic)", "(inter-epidemic)", Filtered_data_weekly$Season, fixed = TRUE)
 Filtered_data_weekly$Season <- as.factor(Filtered_data_weekly$Season)
-
-#Download table
 dir.create("output", showWarnings = FALSE)
-write_xlsx(Filtered_data_weekly, path = "output/Data_anomalies.xlsx")
+
 
 ####GAM tmax_anomalies####
 library(mgcv)

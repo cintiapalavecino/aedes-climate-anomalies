@@ -25,71 +25,90 @@ library(writexl)
 create_seasons <- function(data) {
   data %>%
     mutate(Season = case_when(
-      (Year == 2021 & EW >= 38) | (Year == 2022 & EW <= 37) ~ "2021 - 2022 (non-epidemic)",
+      (Year == 2021 & EW >= 38) | (Year == 2022 & EW <= 37) ~ "2021 - 2022 (inter-epidemic)",
       (Year == 2022 & EW >= 38) | (Year == 2023 & EW <= 37) ~ "2022 - 2023 (epidemic)",
       (Year == 2023 & EW >= 38) | (Year == 2024 & EW <= 37) ~ "2023 - 2024 (epidemic)",
-      (Year == 2024 & EW >= 38) | (Year == 2025 & EW <= 37) ~ "2024 - 2025 (non-epidemic)"
+      (Year == 2024 & EW >= 38) | (Year == 2025 & EW <= 37) ~ "2024 - 2025 (inter-epidemic)"
     ))
 }
 
 # ====================================================================
-# 2. DATA LOADING AND INITIAL PROCESSING
+# DATA
+# By default, the script reads the processed weekly dataset archived in
+# Zenodo (https://doi.org/10.5281/zenodo.21197910). Place it in data/.
+# Set USE_RAW_DATA <- TRUE to rebuild it from the raw daily climate and
+# ovitrap files (not redistributed; see README).
 # ====================================================================
+USE_RAW_DATA <- FALSE
 
-# Load oviposition data
-Data <- read.delim("data/Santo_Tome_OVI_weekly.csv",
-                   header = TRUE, sep = ";", fileEncoding = "latin1") %>%
-  filter(!is.na(Year))
+if (USE_RAW_DATA) {
+  # ====================================================================
+  # 2. DATA LOADING AND INITIAL PROCESSING
+  # ====================================================================
 
-# Clean and prepare the data frame for seasonal analysis
-Data_filtered <- Data %>%
-  # 1. Ensure Date, EW, and Year are calculated correctly for 'create_seasons'
-  mutate(
-    Date = as.Date(Date, format = "%d/%m/%Y"),
-    EW = epiweek(Date),
-    Year = year(Date)
-  ) %>%
-  # 2. Apply the 'create_seasons' function to define the Season column
-  create_seasons() %>%
-  filter(Season != "2024 - 2025 (non-epidemic)") %>%
-  filter((Year == 2021 & EW >= 40) | (Year %in% 2022:2024) | (Year == 2025 & EW <= 13))%>%
-  # 3. Filter for active transmission months (Oct to May)
-  filter(lubridate::month(Date) %in% c(10, 11, 12, 1, 2, 3, 4, 5)) %>%
-  # 4. Calculate season-specific variables
-  mutate(
-    Season = as.factor(Season), 
-    EW_season = case_when(
-      EW >= 38 ~ EW - 37,
-      EW < 38  ~ EW + 15 
-    ),
-    Active_ovitraps = ifelse(TOTAL >= 0, 1, 0),
-    positive_ovitraps = ifelse(TOTAL > 0, 1, 0)
-  ) %>%
-  # 5. Normalize EW_season within each Season (starts at 1)
-  group_by(Season) %>%
-  mutate(EW_season = EW_season - min(EW_season) + 1) %>%
-  ungroup()
+  # Load oviposition data
+  Data <- read.delim("data/Santo_Tome_OVI_weekly.csv",
+                     header = TRUE, sep = ";", fileEncoding = "latin1") %>%
+    filter(!is.na(Year))
 
-# ====================================================================
-# 3. DATA AGGREGATION AND SUMMARY
-# ====================================================================
+  # Clean and prepare the data frame for seasonal analysis
+  Data_filtered <- Data %>%
+    # 1. Ensure Date, EW, and Year are calculated correctly for 'create_seasons'
+    mutate(
+      Date = as.Date(Date, format = "%d/%m/%Y"),
+      EW = epiweek(Date),
+      Year = year(Date)
+    ) %>%
+    # 2. Apply the 'create_seasons' function to define the Season column
+    create_seasons() %>%
+    filter(Season != "2024 - 2025 (inter-epidemic)") %>%
+    filter((Year == 2021 & EW >= 40) | (Year %in% 2022:2024) | (Year == 2025 & EW <= 13))%>%
+    # 3. Filter for active transmission months (Oct to May)
+    filter(lubridate::month(Date) %in% c(10, 11, 12, 1, 2, 3, 4, 5)) %>%
+    # 4. Calculate season-specific variables
+    mutate(
+      Season = as.factor(Season), 
+      EW_season = case_when(
+        EW >= 38 ~ EW - 37,
+        EW < 38  ~ EW + 15 
+      ),
+      Active_ovitraps = ifelse(TOTAL >= 0, 1, 0),
+      positive_ovitraps = ifelse(TOTAL > 0, 1, 0)
+    ) %>%
+    # 5. Normalize EW_season within each Season (starts at 1)
+    group_by(Season) %>%
+    mutate(EW_season = EW_season - min(EW_season) + 1) %>%
+    ungroup()
 
-# Summarize total eggs and active traps by Season and EW_season
-# NOTE: Keeping the original variable name 'resumen_huevos_total' as requested.
-resumen_huevos_total <- Data_filtered %>%
-  # Filter for months (although already done above, retaining original logic for safety)
-  filter(lubridate::month(Date) %in% c(10, 11, 12, 1, 2, 3, 4, 5)) %>% 
-  group_by(Season, EW_season) %>%
-  summarise(
-    Total_eggs = sum(TOTAL, na.rm = TRUE),
-    Total_active_ovitraps_SE = sum(Active_ovitraps, na.rm = TRUE), # SE means 'Season-specific' effort
-    .groups = "drop"
-  ) %>%
-  filter(!is.na(Season) & !is.na(Total_eggs))
+  # ====================================================================
+  # 3. DATA AGGREGATION AND SUMMARY
+  # ====================================================================
 
-#Download table
+  # Summarize total eggs and active traps by Season and EW_season
+  # NOTE: Keeping the original variable name 'resumen_huevos_total' as requested.
+  resumen_huevos_total <- Data_filtered %>%
+    # Filter for months (although already done above, retaining original logic for safety)
+    filter(lubridate::month(Date) %in% c(10, 11, 12, 1, 2, 3, 4, 5)) %>% 
+    group_by(Season, EW_season) %>%
+    summarise(
+      Total_eggs = sum(TOTAL, na.rm = TRUE),
+      Total_active_ovitraps_SE = sum(Active_ovitraps, na.rm = TRUE), # SE means 'Season-specific' effort
+      .groups = "drop"
+    ) %>%
+    filter(!is.na(Season) & !is.na(Total_eggs))
+
+  #Download table
+  dir.create("output", showWarnings = FALSE)
+  write_xlsx(resumen_huevos_total, path = "output/Data_oviposition.xlsx")
+} else {
+  resumen_huevos_total <- as.data.frame(readxl::read_excel("data/Data_ovipostion.xlsx"))
+}
+
+# The Zenodo files label the first season as "non-epidemic"; the article uses "inter-epidemic"
+resumen_huevos_total$Season <- sub("(non-epidemic)", "(inter-epidemic)", resumen_huevos_total$Season, fixed = TRUE)
+resumen_huevos_total$Season <- as.factor(resumen_huevos_total$Season)
 dir.create("output", showWarnings = FALSE)
-write_xlsx(resumen_huevos_total, path = "output/Data_oviposition.xlsx")
+
 
 # -------------------------------
 # PLOT GENERATION (Original Code Restored)

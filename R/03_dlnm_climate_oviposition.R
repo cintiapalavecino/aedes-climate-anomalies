@@ -48,108 +48,125 @@ create_seasons <- function(data) {
 }
 
 # ====================================================================
-# 3. DATA LOADING AND PREPROCESSING
+# DATA
+# By default, the script reads the processed weekly dataset archived in
+# Zenodo (https://doi.org/10.5281/zenodo.21197910). Place it in data/.
+# Set USE_RAW_DATA <- TRUE to rebuild it from the raw daily climate and
+# ovitrap files (not redistributed; see README).
 # ====================================================================
+USE_RAW_DATA <- FALSE
 
-# Load current climate data
-current_climate <- load_climate_data("data/Santo_Tome_climate_2021-2024.csv") %>%
-  create_seasons()
+if (USE_RAW_DATA) {
+  # ====================================================================
+  # 3. DATA LOADING AND PREPROCESSING
+  # ====================================================================
 
-# Weekly climate means
-weekly_means <- current_climate %>%
-  group_by(Year, EW) %>%
-  summarise(
-    mean_tmax = mean(tmax, na.rm = TRUE),
-    mean_tmin = mean(tmin, na.rm = TRUE),
-    mean_prcp = mean(prcp, na.rm = TRUE),
-    median_prcp = median(prcp, na.rm = TRUE),
-    mean_tavg = mean((tmax + tmin) / 2, na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  filter((Year == 2021 & EW >= 40) | (Year %in% 2022:2024) | (Year == 2025 & EW <= 13))
+  # Load current climate data
+  current_climate <- load_climate_data("data/Santo_Tome_climate_2021-2024.csv") %>%
+    create_seasons()
 
-# Load oviposition data
-oviposition_data <- read.delim("data/Santo_Tome_OVI_weekly.csv",
-                               header = TRUE, sep = ";", fileEncoding = "latin1") %>%
-  filter(!is.na(Year)) %>%
-  mutate(
-    date_week = as.Date(Date, format = "%d/%m/%Y")
-  ) %>%
-  create_seasons() %>%
-  filter(Season != "2024-2025 (inter-epidemic)") %>%
-  filter((Year == 2021 & EW >= 40) | (Year %in% 2022:2024) | (Year == 2025 & EW <= 13))
+  # Weekly climate means
+  weekly_means <- current_climate %>%
+    group_by(Year, EW) %>%
+    summarise(
+      mean_tmax = mean(tmax, na.rm = TRUE),
+      mean_tmin = mean(tmin, na.rm = TRUE),
+      mean_prcp = mean(prcp, na.rm = TRUE),
+      median_prcp = median(prcp, na.rm = TRUE),
+      mean_tavg = mean((tmax + tmin) / 2, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    filter((Year == 2021 & EW >= 40) | (Year %in% 2022:2024) | (Year == 2025 & EW <= 13))
 
-# Join with current climate
-oviposition_data <- left_join(oviposition_data, weekly_means, by = c("Year", "EW"))
+  # Load oviposition data
+  oviposition_data <- read.delim("data/Santo_Tome_OVI_weekly.csv",
+                                 header = TRUE, sep = ";", fileEncoding = "latin1") %>%
+    filter(!is.na(Year)) %>%
+    mutate(
+      date_week = as.Date(Date, format = "%d/%m/%Y")
+    ) %>%
+    create_seasons() %>%
+    filter(Season != "2024-2025 (inter-epidemic)") %>%
+    filter((Year == 2021 & EW >= 40) | (Year %in% 2022:2024) | (Year == 2025 & EW <= 13))
 
-# Load historical climate (1991-2020)
-historical_climate <- load_climate_data("data/Santo_Tome_climate_1991-2020.csv")
+  # Join with current climate
+  oviposition_data <- left_join(oviposition_data, weekly_means, by = c("Year", "EW"))
 
-historical_means <- historical_climate %>%
-  group_by(EW) %>%
-  summarise(
-    hist_tmax = mean(tmax, na.rm = TRUE),
-    hist_tmin = mean(tmin, na.rm = TRUE),
-    hist_prcp = mean(prcp, na.rm = TRUE),
-    hist_prcp_median = median(prcp, na.rm = TRUE),
-    hist_tavg = mean((tmax + tmin) / 2, na.rm = TRUE),
-    .groups = "drop"
-  )
+  # Load historical climate (1991-2020)
+  historical_climate <- load_climate_data("data/Santo_Tome_climate_1991-2020.csv")
 
-oviposition_data <- left_join(oviposition_data, historical_means, by = "EW")
+  historical_means <- historical_climate %>%
+    group_by(EW) %>%
+    summarise(
+      hist_tmax = mean(tmax, na.rm = TRUE),
+      hist_tmin = mean(tmin, na.rm = TRUE),
+      hist_prcp = mean(prcp, na.rm = TRUE),
+      hist_prcp_median = median(prcp, na.rm = TRUE),
+      hist_tavg = mean((tmax + tmin) / 2, na.rm = TRUE),
+      .groups = "drop"
+    )
 
-# Calculate anomalies
-oviposition_data <- oviposition_data %>%
-  mutate(
-    anom_tmax = mean_tmax - hist_tmax,
-    anom_tmin = mean_tmin - hist_tmin,
-    anom_prcp = mean_prcp - hist_prcp,
-    anom_prcp_median = median_prcp - hist_prcp_median,
-    anom_tavg = mean_tavg - hist_tavg
-  )
+  oviposition_data <- left_join(oviposition_data, historical_means, by = "EW")
 
-# ====================================================================
-# 4. PREPARE ANALYSIS DATASET
-# ====================================================================
+  # Calculate anomalies
+  oviposition_data <- oviposition_data %>%
+    mutate(
+      anom_tmax = mean_tmax - hist_tmax,
+      anom_tmin = mean_tmin - hist_tmin,
+      anom_prcp = mean_prcp - hist_prcp,
+      anom_prcp_median = median_prcp - hist_prcp_median,
+      anom_tavg = mean_tavg - hist_tavg
+    )
 
-analysis_data <- oviposition_data %>%
-  filter(month(date_week) %in% c(10:12, 1:5)) %>%
-  mutate(
-    EW_season = ifelse(EW >= 40, EW - 39, EW + 13),
-    active_traps = ifelse(TOTAL >= 0, 1, 0),
-    positive_traps = ifelse(TOTAL > 0, 1, 0)
-  ) %>%
-  group_by(Season) %>%
-  mutate(EW_season = EW_season - min(EW_season) + 1) %>%
-  ungroup()
+  # ====================================================================
+  # 4. PREPARE ANALYSIS DATASET
+  # ====================================================================
 
-# Summarize by season and week
-summary_data <- analysis_data %>%
-  group_by(Season, EW_season) %>%
-  summarise(
-    total_eggs = sum(TOTAL, na.rm = TRUE),
-    total_active_traps = sum(active_traps, na.rm = TRUE),
-    anom_tmax = first(anom_tmax),
-    anom_tmin = first(anom_tmin),
-    anom_prcp = first(anom_prcp),
-    .groups = "drop"
-  ) %>%
-  filter(!is.na(Season)) %>%
-  mutate(Season = factor(Season))
+  analysis_data <- oviposition_data %>%
+    filter(month(date_week) %in% c(10:12, 1:5)) %>%
+    mutate(
+      EW_season = ifelse(EW >= 40, EW - 39, EW + 13),
+      active_traps = ifelse(TOTAL >= 0, 1, 0),
+      positive_traps = ifelse(TOTAL > 0, 1, 0)
+    ) %>%
+    group_by(Season) %>%
+    mutate(EW_season = EW_season - min(EW_season) + 1) %>%
+    ungroup()
 
-# ====================================================================
-# 5. DLNM MODEL WITH glmmTMB
-# ====================================================================
+  # Summarize by season and week
+  summary_data <- analysis_data %>%
+    group_by(Season, EW_season) %>%
+    summarise(
+      total_eggs = sum(TOTAL, na.rm = TRUE),
+      total_active_traps = sum(active_traps, na.rm = TRUE),
+      anom_tmax = first(anom_tmax),
+      anom_tmin = first(anom_tmin),
+      anom_prcp = first(anom_prcp),
+      .groups = "drop"
+    ) %>%
+    filter(!is.na(Season)) %>%
+    mutate(Season = factor(Season))
 
-# Prepare data for DLNM
-dlnm_data <- summary_data %>%
-  dplyr::select(total_eggs, anom_tmin, anom_tmax, anom_prcp, 
-                Season, EW_season, total_active_traps) %>%
-  na.omit()
+  # ====================================================================
+  # 5. DLNM MODEL WITH glmmTMB
+  # ====================================================================
 
-#Download table
+  # Prepare data for DLNM
+  dlnm_data <- summary_data %>%
+    dplyr::select(total_eggs, anom_tmin, anom_tmax, anom_prcp, 
+                  Season, EW_season, total_active_traps) %>%
+    na.omit()
+
+  #Download table
+  dir.create("output", showWarnings = FALSE)
+  write_xlsx(dlnm_data, path = "output/Data_dlnm.xlsx")
+} else {
+  dlnm_data <- as.data.frame(readxl::read_excel("data/Data_dlnm.xlsx"))
+}
+
+dlnm_data$Season <- as.factor(dlnm_data$Season)
 dir.create("output", showWarnings = FALSE)
-write_xlsx(dlnm_data, path = "output/Data_dlnm.xlsx")
+
 
 # Check collinearity
 cat("Correlation between Tmin and Tmax anomalies:", 
